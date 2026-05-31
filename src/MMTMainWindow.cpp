@@ -853,11 +853,11 @@ void moveWindowToAdjacentMonitor(WindowMoveDirection direction)
         {
             Screen* targetScreen = nullptr;
 
-            auto currentScreenRect = currentScreen->logicalCoordinateRect();
+            auto currentScreenRect = currentScreen->physicalCoordinateRect();
             for (auto& screen : screens)
             {
                 if (screen == currentScreen) continue;
-                auto screenRect = screen->logicalCoordinateRect();
+                auto screenRect = screen->physicalCoordinateRect();
                 switch (direction)
                 {
                 case WindowMoveDirection::Left:
