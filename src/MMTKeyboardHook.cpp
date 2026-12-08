@@ -5,6 +5,9 @@
 #include <qDebug>
 #include <QThread>
 
+#include <thread>
+#include <atomic>
+
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -173,7 +176,7 @@ public:
 
 private:
     std::thread _thread;
-    bool _isRunning = false;
+    std::atomic<bool> _isRunning = false;
 };
 
 KeyboardHook* KeyboardHook::instance()
