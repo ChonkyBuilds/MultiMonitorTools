@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
+
+if(POLICY CMP0149)
+    cmake_policy(SET CMP0149 NEW)
+endif()
+
 project(MultiMonitorTools LANGUAGES CXX)
 
 if(NOT WIN32)
@@ -9,8 +14,8 @@ if(NOT (MSVC AND CMAKE_VS_PLATFORM_TOOLSET STREQUAL "v143"))
     message(FATAL_ERROR "This project requires MSVC 2022 (v143).")
 endif()
 
-if(CMAKE_SYSTEM_VERSION VERSION_LESS "10.0.22621.0")
-    message(FATAL_ERROR "Windows SDK too old: ${CMAKE_SYSTEM_VERSION}. Need at least 10.0.22621.0")
+if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION VERSION_LESS "10.0.22621.0")
+    message(FATAL_ERROR "Windows SDK too old: ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}. Need at least 10.0.22621.0")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
