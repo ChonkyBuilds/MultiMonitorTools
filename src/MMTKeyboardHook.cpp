@@ -122,17 +122,18 @@ public:
     {
         for (int i = 0; i < 256; i++)
         {
-            keysDown[i] = GetKeyState(i) < 0;
+            keysDown[i] = GetAsyncKeyState(i) < 0;
         }
-        ctrlDown = GetKeyState(VK_LCONTROL) < 0 || GetKeyState(VK_RCONTROL) < 0 || GetKeyState(VK_CONTROL) < 0;
-        winDown = GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0;
-        shiftDown = GetKeyState(VK_LSHIFT) < 0 || GetKeyState(VK_RSHIFT) < 0 || GetKeyState(VK_SHIFT) < 0;
-        altDown = GetKeyState(VK_LMENU) < 0 || GetKeyState(VK_RMENU) < 0 || GetKeyState(VK_MENU) < 0;
+        ctrlDown = GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0 || GetAsyncKeyState(VK_CONTROL) < 0;
+        winDown = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
+        shiftDown = GetAsyncKeyState(VK_LSHIFT) < 0 || GetAsyncKeyState(VK_RSHIFT) < 0 || GetAsyncKeyState(VK_SHIFT) < 0;
+        altDown = GetAsyncKeyState(VK_LMENU) < 0 || GetAsyncKeyState(VK_RMENU) < 0 || GetAsyncKeyState(VK_MENU) < 0;
 
         auto hook = SetWindowsHookEx(WH_KEYBOARD_LL, (HOOKPROC)keyboardHook, NULL, 0);
         if (hook == NULL) 
         {
             qDebug() << "Keyboard hook failed!";
+            _isRunning = false;
             return;
         }
         qDebug() << "keyboard hooked!";
@@ -170,6 +171,12 @@ public:
         {
             return;
         }
+
+        if (_thread.joinable())
+        {
+            _thread.join();
+        }
+
         _isRunning = true;
         _thread = std::thread(&KeyboardHookImpl::run, this);
     }
