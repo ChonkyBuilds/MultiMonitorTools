@@ -13,12 +13,32 @@
 
 namespace MMT {
 
-static bool ctrlDown = false;
-static bool winDown = false;
-static bool shiftDown = false;
-static bool altDown = false;
+namespace
+{
 
-static bool keysDown[256];
+bool keysDown[256];
+DWORD previousKeyDownVk = 256;
+DWORD previousKeyDownTime = 0;
+
+//GetAsyncKeyState gets the state before the current key event. In case the current key is being queried we use the current key event as the result.
+bool isKeyDown(DWORD vk, DWORD currentVk, bool currentDown)
+{
+    return (vk == currentVk) ? currentDown : ((GetAsyncKeyState(vk) & 0x8000) != 0);
+}
+
+Modifier getCurrentModifiers(DWORD currentVk, bool currentKeydown)
+{
+    Modifier modifier = Modifier::None;
+    if (isKeyDown(VK_LCONTROL, currentVk, currentKeydown) || isKeyDown(VK_RCONTROL, currentVk, currentKeydown))
+        modifier = modifier | Modifier::Control;
+    if (isKeyDown(VK_LWIN, currentVk, currentKeydown) || isKeyDown(VK_RWIN, currentVk, currentKeydown))
+        modifier = modifier | Modifier::Windows;
+    if (isKeyDown(VK_LMENU, currentVk, currentKeydown) || isKeyDown(VK_RMENU, currentVk, currentKeydown))
+        modifier = modifier | Modifier::Alt;
+    if (isKeyDown(VK_LSHIFT, currentVk, currentKeydown) || isKeyDown(VK_RSHIFT, currentVk, currentKeydown))
+        modifier = modifier | Modifier::Shift;
+    return modifier;
+}
 
 LRESULT keyboardHook(const int code, const WPARAM wParam, const LPARAM lParam)
 {
@@ -43,52 +63,40 @@ LRESULT keyboardHook(const int code, const WPARAM wParam, const LPARAM lParam)
             return CallNextHookEx(0, code, wParam, lParam);
         }
 
-        if (keyCode == VK_LCONTROL || keyCode == VK_RCONTROL || keyCode == VK_CONTROL)
+        //if a key triggers in succession but not from auto-repeat, the up-stroke might have been missed. Either way, should set it as false
+        if (!(keyDown && keyCode == previousKeyDownVk && kbdStruct->time - previousKeyDownTime < 2000))
         {
-            ctrlDown = keyDown;
+            keysDown[keyCode] = false;
         }
 
-        if (keyCode == VK_LWIN || keyCode == VK_RWIN)
+        if (keyDown)
         {
-            winDown = keyDown;
-        }
-        
-        if (keyCode == VK_LSHIFT || keyCode == VK_RSHIFT || keyCode == VK_SHIFT)
-        {
-            shiftDown = keyDown;
+            previousKeyDownVk = keyCode;
+            previousKeyDownTime = kbdStruct->time;
         }
 
-        if (keyCode == VK_MENU || keyCode == VK_LMENU || keyCode == VK_RMENU)
-        {
-            altDown = keyDown;
-        }
+        auto currentModifiers = getCurrentModifiers(keyCode, keyDown);
 
         Hotkey noTriggerHotkey;
-        if (ctrlDown) noTriggerHotkey.modifier = noTriggerHotkey.modifier | Modifier::Control;
-        if (winDown) noTriggerHotkey.modifier = noTriggerHotkey.modifier | Modifier::Windows;
-        if (altDown) noTriggerHotkey.modifier = noTriggerHotkey.modifier | Modifier::Alt;
-        if (shiftDown) noTriggerHotkey.modifier = noTriggerHotkey.modifier | Modifier::Shift;
+        noTriggerHotkey.modifier = currentModifiers;
         noTriggerHotkey.triggerKey = 0;
 
         if (HotkeyManager::instance()->findHotkey(noTriggerHotkey))
         {
-            emit KeyboardHook::instance()->hotkeyTriggered(noTriggerHotkey);
+            emit KeyboardHook::instance() -> hotkeyTriggered(noTriggerHotkey);
         }
 
         if (keyDown)
         {
             Hotkey currentHotkey;
-            if (ctrlDown) currentHotkey.modifier = currentHotkey.modifier | Modifier::Control;
-            if (winDown) currentHotkey.modifier = currentHotkey.modifier | Modifier::Windows;
-            if (altDown) currentHotkey.modifier = currentHotkey.modifier | Modifier::Alt;
-            if (shiftDown) currentHotkey.modifier = currentHotkey.modifier | Modifier::Shift;
+            currentHotkey.modifier = currentModifiers;
             currentHotkey.triggerKey = keyCode;
 
             if (HotkeyManager::instance()->findHotkey(currentHotkey))
             {
                 if (currentHotkey.rapidFire || !keysDown[keyCode])
                 {
-                    emit KeyboardHook::instance()->hotkeyTriggered(currentHotkey);
+                    emit KeyboardHook::instance() -> hotkeyTriggered(currentHotkey);
                 }
                 keysDown[keyCode] = keyDown;
 
@@ -104,6 +112,8 @@ LRESULT keyboardHook(const int code, const WPARAM wParam, const LPARAM lParam)
 
     return CallNextHookEx(0, code, wParam, lParam);
 }
+
+} // namespace
 
 class KeyboardHookImpl : public KeyboardHook
 {
@@ -122,12 +132,8 @@ public:
     {
         for (int i = 0; i < 256; i++)
         {
-            keysDown[i] = GetAsyncKeyState(i) < 0;
+            keysDown[i] = (GetAsyncKeyState(i) & 0x8000) != 0;
         }
-        ctrlDown = GetAsyncKeyState(VK_LCONTROL) < 0 || GetAsyncKeyState(VK_RCONTROL) < 0 || GetAsyncKeyState(VK_CONTROL) < 0;
-        winDown = GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
-        shiftDown = GetAsyncKeyState(VK_LSHIFT) < 0 || GetAsyncKeyState(VK_RSHIFT) < 0 || GetAsyncKeyState(VK_SHIFT) < 0;
-        altDown = GetAsyncKeyState(VK_LMENU) < 0 || GetAsyncKeyState(VK_RMENU) < 0 || GetAsyncKeyState(VK_MENU) < 0;
 
         auto hook = SetWindowsHookEx(WH_KEYBOARD_LL, (HOOKPROC)keyboardHook, NULL, 0);
         if (hook == NULL) 
