@@ -219,8 +219,23 @@ LRESULT CALLBACK MouseEvent(int nCode, WPARAM wParam, LPARAM lParam)
                
                 if (!s_lmbHeld)
                 {
-                    s_verifyCursorAdjust = true;
-                    PostThreadMessage( GetCurrentThreadId(), WM_USER, (WPARAM)s_adjustedX, (LPARAM)s_adjustedY);
+                    auto trySet = []
+                    {
+                        POINT p{};
+                        return SetPhysicalCursorPos(s_adjustedX, s_adjustedY) && GetPhysicalCursorPos(&p) && p.x == s_adjustedX && p.y == s_adjustedY;
+                    };
+                    if (trySet() || trySet())
+                    {
+                        previousxCoord = s_adjustedX;
+                        previousyCoord = s_adjustedY;
+                        s_previousScreenNumber = switchTo;
+                        return 1; // Windows must not apply the original move
+                    }
+                    else
+                    {
+                        s_verifyCursorAdjust = true;
+                        PostThreadMessage(GetCurrentThreadId(), WM_USER, (WPARAM)s_adjustedX, (LPARAM)s_adjustedY);
+                    }
                 }
 
                 s_previousScreenNumber = currentMonitorNumber;
