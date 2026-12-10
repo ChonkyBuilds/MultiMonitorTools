@@ -314,7 +314,7 @@ void MainWindow::onPinWindows()
     lastInput.dwTime = 0;
     if (GetLastInputInfo(&lastInput) != 0)
     {
-        if (GetTickCount64() - lastInput.dwTime > 5000)
+        if (GetTickCount() - lastInput.dwTime > 5000)
         {
             return;
         }

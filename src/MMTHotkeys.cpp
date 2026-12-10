@@ -47,7 +47,7 @@ void HotkeyManagerImpl::loadHotkeys()
     if (!QFile::exists(hotkeySettings.fileName()))
     {
         //default hotkeys
-        addHotkey(Hotkey(Modifier::Control | Modifier::Windows, VK_TAB, false, true, Command::ContextMenu, QStringList()));
+        addHotkey(Hotkey(Modifier::Control | Modifier::Windows, VK_TAB, false, false, Command::ContextMenu, QStringList()));
         addHotkey(Hotkey(Modifier::Windows | Modifier::Alt, 0, true, false, Command::ShowDesktopName, QStringList()));
     }
     else

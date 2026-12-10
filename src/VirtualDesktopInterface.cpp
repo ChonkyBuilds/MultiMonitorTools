@@ -35,6 +35,7 @@ public:
         }
         UINT32 length;
         auto stringBuffer = WindowsGetStringRawBuffer(hstr, &length);
+        WindowsDeleteString(hstr); 
         return QString::fromStdWString(std::wstring(stringBuffer, length));
     }
 };

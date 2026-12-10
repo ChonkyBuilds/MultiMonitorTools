@@ -250,6 +250,29 @@ public:
     {
     }
 
+    void accept() override
+    {
+        if (!_triggerKeyEnabled->isChecked() && !_win->isChecked() && !_alt->isChecked() && !_shift->isChecked() && !_control->isChecked())
+        {
+            QMessageBox::warning(this, tr("Invalid Configuration"), tr("Hotkey is empty."));
+            return;
+        }
+
+        if (_triggerKeyEnabled->isChecked() && _triggerKey->text().isEmpty())
+        {
+            QMessageBox::warning(this, tr("Invalid Configuration"), tr("Please enter a valid trigger key."));
+            return;
+        }
+
+        if (_command->currentIndex() < 0)
+        {
+            QMessageBox::warning(this, tr("Invalid Configuration"), tr("Please select a command."));
+            return;
+        }
+
+        QDialog::accept();
+    }
+
 public:
     Hotkey hotkey() const
     {

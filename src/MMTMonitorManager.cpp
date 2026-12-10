@@ -522,7 +522,7 @@ void MonitorManagerImpl::refreshMonitorInfo()
 
                     screenDisplayedOnMonitor = true;
                     auto screenGeometry = qscreens[screenIndex]->geometry();
-                    _screens[screenIndex].setPhysicalRect(_monitorSettings->value(hardwareInfo.edidHeader + "/" + "physicalRect", QRect(screenGeometry.left()*pixelSize, screenGeometry.top()*pixelSize, qscreens[screenIndex]->physicalSize().width(), qscreens[screenIndex]->physicalSize().height())).value<QRect>());
+                    _screens[screenIndex].setPhysicalRect(_monitorSettings->value(hardwareInfo.edidHeader + "/" + "physicalRect", QRectF(screenGeometry.left()*pixelSize, screenGeometry.top()*pixelSize, qscreens[screenIndex]->physicalSize().width(), qscreens[screenIndex]->physicalSize().height())).value<QRectF>());
                     _screens[screenIndex].setVirtualDesktopEnabled(_monitorSettings->value(hardwareInfo.edidHeader + "/" + "enableVirtualDesktop", qscreens[screenIndex] == primaryqscreen).toBool());
                     _screens[screenIndex].appendHardwareInfo(hardwareInfo);
                 }

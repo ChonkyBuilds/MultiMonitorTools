@@ -128,6 +128,14 @@ LRESULT CALLBACK MouseEvent(int nCode, WPARAM wParam, LPARAM lParam)
         int currentMonitorNumber = getMonitorNumber(s_screenRects, currentCoordX, currentCoordY, padding);
         if (currentMonitorNumber >= 0)
         {
+            if (s_previousScreenNumber < 0)
+            {
+                previousxCoord = currentCoordX;
+                previousyCoord = currentCoordY;
+                s_previousScreenNumber = currentMonitorNumber;
+                return CallNextHookEx(0, nCode, wParam, lParam);
+            }
+
             if (currentMonitorNumber != s_previousScreenNumber)
             {
                 int switchFrom = s_previousScreenNumber;
@@ -377,10 +385,12 @@ public:
             s_borders.append(borderList);
         }
 
-
+        s_previousScreenNumber = -1;
         POINT currentCursorPos;
-        GetPhysicalCursorPos(&currentCursorPos);
-        s_previousScreenNumber = getMonitorNumber(s_screenRects, currentCursorPos.x, currentCursorPos.y, 0);
+        if (GetPhysicalCursorPos(&currentCursorPos))
+        {
+            s_previousScreenNumber = getMonitorNumber(s_screenRects, currentCursorPos.x, currentCursorPos.y, 0);
+        }
 
         auto mouseHook = SetWindowsHookEx(WH_MOUSE_LL, (HOOKPROC)MouseEvent, NULL, 0);
 
