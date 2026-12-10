@@ -175,31 +175,29 @@ class ThreadAttacher : public QObject
 public:
     ThreadAttacher(HWND hwnd, QObject* parent = nullptr) : QObject(parent) 
     {
-        _hwnd = hwnd;
-
         DWORD currentThreadId = GetCurrentThreadId();
-        DWORD hwndThreadId = GetWindowThreadProcessId(hwnd, LPDWORD(0));
+        _hwndThreadId = GetWindowThreadProcessId(hwnd, LPDWORD(0));
 
-        if (currentThreadId == hwndThreadId)
+        if (currentThreadId == _hwndThreadId)
         {
             deleteLater();
             return;
         }
 
-        if (currentThreadId == 0 || hwndThreadId == 0)
+        if (currentThreadId == 0 || _hwndThreadId == 0)
         {
             qWarning() << "attachThreadInput fail: cannot get threadId";
             deleteLater();
             return;
         }
 
-        if (AttachThreadInput(hwndThreadId, currentThreadId, true))
+        if (AttachThreadInput(_hwndThreadId, currentThreadId, true))
         {
             _connected = true;
         }
         else
         {
-            qWarning() << "attachThreadInput fail!" << currentThreadId << hwndThreadId;
+            qWarning() << "attachThreadInput fail!" << currentThreadId << _hwndThreadId;
             deleteLater();
             return;
         }
@@ -212,16 +210,15 @@ public:
         if (_connected)
         {
             DWORD currentThreadId = GetCurrentThreadId();
-            DWORD hwndThreadId = GetWindowThreadProcessId(_hwnd, LPDWORD(0));
-            if (!AttachThreadInput(hwndThreadId, currentThreadId, false))
+            if (!AttachThreadInput(_hwndThreadId, currentThreadId, false))
             {
-                qWarning() << "detachThreadInput fail!" << currentThreadId << hwndThreadId;
+                qWarning() << "detachThreadInput fail!" << currentThreadId << _hwndThreadId;
             }
         }
     }
 
 private:
-    HWND _hwnd;
+    DWORD _hwndThreadId;
     bool _connected = false;
 };
 
@@ -523,6 +520,21 @@ void VirtualDesktopImpl::moveWindowToDesktop(void* hwnd, IVirtualDesktop* deskto
     }
 }
 
+namespace
+{
+void allowShellToSetForeground()
+{
+    INPUT input{};
+    input.type = INPUT_MOUSE;            // no movement, no buttons
+    SendInput(1, &input, sizeof(INPUT)); // MMT now "received the last input event"
+
+    DWORD shellPid = 0;
+    GetWindowThreadProcessId(GetShellWindow(), &shellPid);
+    if (!shellPid || !AllowSetForegroundWindow(shellPid))
+        qWarning() << "AllowSetForegroundWindow failed:" << GetLastError();
+}
+} // namespace
+
 void VirtualDesktopImpl::moveToDesktop(IVirtualDesktop* targetDesktop, bool bringWindowInFocus)
 {
     if (targetDesktop != nullptr)
@@ -544,7 +556,7 @@ void VirtualDesktopImpl::moveToDesktop(IVirtualDesktop* targetDesktop, bool brin
             }
             hwnd = GetWindow(hwnd, GW_HWNDNEXT);
         }
-
+        
         hwnd = GetTopWindow(NULL);
         while (hwnd) 
         {    
@@ -568,11 +580,12 @@ void VirtualDesktopImpl::moveToDesktop(IVirtualDesktop* targetDesktop, bool brin
                 auto viewInFocus = _applicationViewCollection->getViewForHwnd(currentWindowInFocusHwnd);
                 if (viewInFocus && !_virtualDesktopPinnedApps->isViewPinned(viewInFocus))
                 {
+                    allowShellToSetForeground();
                     _virtualDesktopManagerInternal->moveViewToDesktop(viewInFocus, targetDesktop);
                 }
             }            
         }
-
+        allowShellToSetForeground();
         _virtualDesktopManagerInternal->switchDesktop(targetDesktop);
     }
 }
