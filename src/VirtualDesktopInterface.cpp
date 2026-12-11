@@ -20,23 +20,24 @@ public:
 
     bool isViewVisible(IVirtualDesktop* desktop, IApplicationView* view) override
     {
-        BOOL result;
+        BOOL result = FALSE;
         static_cast<T*>(static_cast<IUnknown*>(desktop))->IsViewVisible(view, &result);
-        return result != 0;
+        return result != FALSE;
     }
 
     QString getName(IVirtualDesktop* desktop) override
     {
         HSTRING hstr;
         auto result = static_cast<T*>(static_cast<IUnknown*>(desktop))->GetName(&hstr);
-        if (result != 0)
+        if (FAILED(result))
         {
             return QString();
         }
         UINT32 length;
         auto stringBuffer = WindowsGetStringRawBuffer(hstr, &length);
+        auto name = QString::fromStdWString(std::wstring(stringBuffer, length));
         WindowsDeleteString(hstr); 
-        return QString::fromStdWString(std::wstring(stringBuffer, length));
+        return name;
     }
 };
 
@@ -44,15 +45,15 @@ template <typename T>
 class VirtualDesktopPinnedAppsWrapper : public VirtualDesktopPinnedApps
 {
 private:
-    T* wrapped;
+    CComPtr<T> wrapped;
 public:
     VirtualDesktopPinnedAppsWrapper(T* w) : wrapped(w) {}
     bool isViewPinned(IApplicationView* view) override
     {
-        BOOL result;
+        BOOL result = FALSE;
 
         wrapped->IsViewPinned(view, &result);
-        return (result == 1);
+        return (result != FALSE);
     }
     int pinView(IApplicationView* view) override
     {
@@ -69,12 +70,12 @@ template <typename T>
 class ApplicationViewCollectionWrapper : public ApplicationViewCollection
 {
 private:
-    T* wrapped;
+    CComPtr<T> wrapped;
 public:
     ApplicationViewCollectionWrapper(T* w) : wrapped(w) {}
-    IApplicationView* getViewForHwnd(HWND hwnd) override
+    CComPtr<IApplicationView> getViewForHwnd(HWND hwnd) override
     {
-        IApplicationView* view;
+        CComPtr<IApplicationView> view;
         wrapped->GetViewForHwnd(hwnd, &view);
         return view;
     }
@@ -85,16 +86,16 @@ template <typename T>
 class VirtualDesktopManagerInternalWrapper : public VirtualDesktopManagerInternal
 {
 private:
-    T* wrapped;
+    CComPtr<T> wrapped;
 public:
     VirtualDesktopManagerInternalWrapper(T* w) : wrapped(w) {}
     void moveViewToDesktop(IApplicationView* view, IVirtualDesktop* desktop) override
     {
         wrapped->MoveViewToDesktop(view, desktop);
     }    
-    IVirtualDesktop* getCurrentDesktop() override
+    CComPtr<IVirtualDesktop> getCurrentDesktop() override
     {
-        IVirtualDesktop* vd;
+        CComPtr<IVirtualDesktop> vd;
         wrapped->GetCurrentDesktop(&vd);
         return vd;
     }
@@ -102,13 +103,11 @@ public:
     {
         wrapped->SwitchDesktopWithAnimation(desktop);
     }
-    void getLastActiveDesktop(IVirtualDesktop** desktop) override
+    CComPtr<IVirtualDesktop> getAdjacentDesktop(IVirtualDesktop* from, int direction) override
     {
-        wrapped->GetLastActiveDesktop(desktop);
-    }
-    int getAdjacentDesktop(IVirtualDesktop* from, int direction, IVirtualDesktop** desktop) override
-    {
-        return wrapped->GetAdjacentDesktop(from, direction, desktop);
+        CComPtr<IVirtualDesktop> adjacent;
+        wrapped->GetAdjacentDesktop(from, direction, &adjacent);
+        return adjacent;
     }
     void switchDesktop(IVirtualDesktop* desktop)
     {
@@ -117,55 +116,75 @@ public:
     ~VirtualDesktopManagerInternalWrapper() {}
 };
 
-bool getVirtualDesktopService_Win11_23(VirtualDesktopPinnedApps*& virtualDesktopPinnedApps, ApplicationViewCollection*& applicationViewCollection, VirtualDesktopManagerInternal*& virtualDesktopManagerInternal, VirtualDesktopInterface*& virtualDesktopInterface)
+struct Win11_23Api
 {
-    IServiceProvider* serviceProvider;
-    HRESULT hr = ::CoCreateInstance(Win11_23::CLSID_ImmersiveShell, NULL, CLSCTX_LOCAL_SERVER, __uuidof(IServiceProvider), (PVOID*)&(serviceProvider));
+    using PinnedApps = Win11_23::IVirtualDesktopPinnedApps;
+    using ViewCollection = Win11_23::IApplicationViewCollection;
+    using ManagerInternal = Win11_23::IVirtualDesktopManagerInternal;
+    using DesktopInterface = Win11_23::IVirtualDesktopInterface;
+    static inline const CLSID& immersiveShell = Win11_23::CLSID_ImmersiveShell;
+    static inline const CLSID& pinnedAppsService = Win11_23::CLSID_IVirtualDesktopPinnedApps;
+    static inline const CLSID& viewCollectionService = Win11_23::CLSID_IApplicationViewCollection;
+    static inline const CLSID& managerInternalService = Win11_23::CLSID_IVirtualDesktopManagerInternal;
+};
 
-    Win11_23::IVirtualDesktopPinnedApps* pinnedApps = nullptr;
-    hr = serviceProvider->QueryService(Win11_23::CLSID_IVirtualDesktopPinnedApps, &pinnedApps);
-
-    virtualDesktopPinnedApps = new VirtualDesktopPinnedAppsWrapper<Win11_23::IVirtualDesktopPinnedApps>(pinnedApps);
-
-    Win11_23::IApplicationViewCollection* applicationViewCollection_11 = nullptr;
-    hr = serviceProvider->QueryService(Win11_23::CLSID_IApplicationViewCollection, &applicationViewCollection_11);
-
-    applicationViewCollection = new ApplicationViewCollectionWrapper<Win11_23::IApplicationViewCollection>(applicationViewCollection_11);
-
-    Win11_23::IVirtualDesktopManagerInternal* virtualDesktopManagerInternal_11 = nullptr;
-    hr = serviceProvider->QueryService(Win11_23::CLSID_IVirtualDesktopManagerInternal, &virtualDesktopManagerInternal_11);
-
-    virtualDesktopManagerInternal = new VirtualDesktopManagerInternalWrapper<Win11_23::IVirtualDesktopManagerInternal>(virtualDesktopManagerInternal_11);
-
-    virtualDesktopInterface = new VirtualDesktopInterfaceWrapper<Win11_23::IVirtualDesktopInterface>();
-
-    serviceProvider->Release();
-    return true;
-}
-
-bool getVirtualDesktopService_Win11_23H2(VirtualDesktopPinnedApps*& virtualDesktopPinnedApps, ApplicationViewCollection*& applicationViewCollection, VirtualDesktopManagerInternal*& virtualDesktopManagerInternal, VirtualDesktopInterface*& virtualDesktopInterface)
+struct Win11_23H2Api
 {
-    IServiceProvider* serviceProvider;
-    HRESULT hr = ::CoCreateInstance(Win11_23H2::CLSID_ImmersiveShell, NULL, CLSCTX_LOCAL_SERVER, __uuidof(IServiceProvider), (PVOID*)&(serviceProvider));
+    using PinnedApps = Win11_23H2::IVirtualDesktopPinnedApps;
+    using ViewCollection = Win11_23H2::IApplicationViewCollection;
+    using ManagerInternal = Win11_23H2::IVirtualDesktopManagerInternal;
+    using DesktopInterface = Win11_23H2::IVirtualDesktopInterface;
+    static inline const CLSID& immersiveShell = Win11_23H2::CLSID_ImmersiveShell;
+    static inline const CLSID& pinnedAppsService = Win11_23H2::CLSID_IVirtualDesktopPinnedApps;
+    static inline const CLSID& viewCollectionService = Win11_23H2::CLSID_IApplicationViewCollection;
+    static inline const CLSID& managerInternalService = Win11_23H2::CLSID_IVirtualDesktopManagerInternal;
+};
 
-    Win11_23H2::IVirtualDesktopPinnedApps* pinnedApps = nullptr;
-    hr = serviceProvider->QueryService(Win11_23H2::CLSID_IVirtualDesktopPinnedApps, &pinnedApps);
+template <typename Api>
+bool getVirtualDesktopServiceImpl(VirtualDesktopPinnedApps*& virtualDesktopPinnedApps, ApplicationViewCollection*& applicationViewCollection, VirtualDesktopManagerInternal*& virtualDesktopManagerInternal, VirtualDesktopInterface*& virtualDesktopInterface)
+{
+    virtualDesktopPinnedApps = nullptr;
+    applicationViewCollection = nullptr;
+    virtualDesktopManagerInternal = nullptr;
+    virtualDesktopInterface = nullptr;
 
-    virtualDesktopPinnedApps = new VirtualDesktopPinnedAppsWrapper<Win11_23H2::IVirtualDesktopPinnedApps>(pinnedApps);
+    CComPtr<IServiceProvider> serviceProvider;
+    HRESULT hr = ::CoCreateInstance(Api::immersiveShell, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&serviceProvider));
+    if (FAILED(hr))
+    {
+        qCritical() << "ImmersiveShell creation failed:" << Qt::hex << Qt::showbase << static_cast<quint32>(hr);
+        return false;
+    }
 
-    Win11_23H2::IApplicationViewCollection* applicationViewCollection_11 = nullptr;
-    hr = serviceProvider->QueryService(Win11_23H2::CLSID_IApplicationViewCollection, &applicationViewCollection_11);
+    CComPtr<typename Api::PinnedApps> pinnedApps;
+    hr = serviceProvider->QueryService(Api::pinnedAppsService, &pinnedApps);
+    if (FAILED(hr) || !pinnedApps)
+    {
+        qCritical() << "IVirtualDesktopPinnedApps not available:" << Qt::hex << Qt::showbase << static_cast<quint32>(hr);
+        return false;
+    }
 
-    applicationViewCollection = new ApplicationViewCollectionWrapper<Win11_23H2::IApplicationViewCollection>(applicationViewCollection_11);
+    CComPtr<typename Api::ViewCollection> viewCollection;
+    hr = serviceProvider->QueryService(Api::viewCollectionService, &viewCollection);
+    if (FAILED(hr) || !viewCollection)
+    {
+        qCritical() << "IApplicationViewCollection not available:" << Qt::hex << Qt::showbase << static_cast<quint32>(hr);
+        return false;
+    }
 
-    Win11_23H2::IVirtualDesktopManagerInternal* virtualDesktopManagerInternal_11 = nullptr;
-    hr = serviceProvider->QueryService(Win11_23H2::CLSID_IVirtualDesktopManagerInternal, &virtualDesktopManagerInternal_11);
+    CComPtr<typename Api::ManagerInternal> managerInternal;
+    hr = serviceProvider->QueryService(Api::managerInternalService, &managerInternal);
+    if (FAILED(hr) || !managerInternal)
+    {
+        qCritical() << "IVirtualDesktopManagerInternal not available:" << Qt::hex << Qt::showbase << static_cast<quint32>(hr);
+        return false;
+    }
 
-    virtualDesktopManagerInternal = new VirtualDesktopManagerInternalWrapper<Win11_23H2::IVirtualDesktopManagerInternal>(virtualDesktopManagerInternal_11);
-
-    virtualDesktopInterface = new VirtualDesktopInterfaceWrapper<Win11_23H2::IVirtualDesktopInterface>();
-
-    serviceProvider->Release();
+    // Each wrapper's CComPtr member takes its own reference; the locals above release theirs on return.
+    virtualDesktopPinnedApps = new VirtualDesktopPinnedAppsWrapper<typename Api::PinnedApps>(pinnedApps);
+    applicationViewCollection = new ApplicationViewCollectionWrapper<typename Api::ViewCollection>(viewCollection);
+    virtualDesktopManagerInternal = new VirtualDesktopManagerInternalWrapper<typename Api::ManagerInternal>(managerInternal);
+    virtualDesktopInterface = new VirtualDesktopInterfaceWrapper<typename Api::DesktopInterface>();
     return true;
 }
 
@@ -202,11 +221,11 @@ bool getVirtualDesktopService(VirtualDesktopPinnedApps*& virtualDesktopPinnedApp
 
     if (buildNumber > 22631 || ( buildNumber == 22631 && buildVersion >= 3085))
     {
-        return getVirtualDesktopService_Win11_23H2(virtualDesktopPinnedApps, applicationViewCollection, virtualDesktopManagerInternal, virtualDesktopInterface);
+        return getVirtualDesktopServiceImpl<Win11_23H2Api>(virtualDesktopPinnedApps, applicationViewCollection, virtualDesktopManagerInternal, virtualDesktopInterface);
     }
     else
     {
-        return getVirtualDesktopService_Win11_23(virtualDesktopPinnedApps, applicationViewCollection, virtualDesktopManagerInternal, virtualDesktopInterface);
+        return getVirtualDesktopServiceImpl<Win11_23Api>(virtualDesktopPinnedApps, applicationViewCollection, virtualDesktopManagerInternal, virtualDesktopInterface);
     }
 
 }

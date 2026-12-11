@@ -1,6 +1,7 @@
 #pragma once
 #include "VirtualDesktopGlobals.hpp"
 #include <QString>
+#include <atlbase.h>
 
 class VirtualDesktopPinnedApps
 {
@@ -14,7 +15,7 @@ public:
 class ApplicationViewCollection
 {
 public:
-    virtual IApplicationView* getViewForHwnd(HWND view) = 0;
+    virtual CComPtr<IApplicationView> getViewForHwnd(HWND view) = 0;
     virtual ~ApplicationViewCollection() = default;
 };
 
@@ -22,10 +23,9 @@ class VirtualDesktopManagerInternal
 {
 public:
     virtual void moveViewToDesktop(IApplicationView*, IVirtualDesktop*) = 0;
-    virtual IVirtualDesktop* getCurrentDesktop() = 0;
+    virtual CComPtr<IVirtualDesktop> getCurrentDesktop() = 0;
     virtual void switchDesktopWithAnimation(IVirtualDesktop*) = 0;
-    virtual void getLastActiveDesktop(IVirtualDesktop**) = 0;
-    virtual int getAdjacentDesktop(IVirtualDesktop*, int, IVirtualDesktop**) = 0;
+    virtual CComPtr<IVirtualDesktop> getAdjacentDesktop(IVirtualDesktop*, int) = 0;
     virtual void switchDesktop(IVirtualDesktop*) = 0;
     virtual ~VirtualDesktopManagerInternal() = default;
 };

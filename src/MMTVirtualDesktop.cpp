@@ -165,6 +165,14 @@ inline QString guidToString(GUID guid)
     return QString();
 }
 
+MMT::DesktopPtr toDesktopPtr(CComPtr<IVirtualDesktop> desktop)
+{
+    if (!desktop)
+        return {};
+    return MMT::DesktopPtr(desktop.Detach(), [](IVirtualDesktop* d)
+                      { d->Release(); });
+}
+
 }
 
 
@@ -233,12 +241,12 @@ public:
     void pinWindowsOnScreen(const QList<Screen*>& screens);
     bool adjacentDesktopAvailable(Direction direction);
     void moveToAdjacentDesktop(Direction direction, bool bringWindowInFocus);
-    IVirtualDesktop* currentDesktop();
-    QString getDesktopName(IVirtualDesktop*);
-    QList<IVirtualDesktop*> getDesktops();
-    void moveWindowToDesktop(void* hwnd, IVirtualDesktop* desktop);
-    void moveToDesktop(IVirtualDesktop* targetDesktop, bool bringWindowInFocus);
-    IVirtualDesktop* getDesktopByName(const QString& name);
+    DesktopPtr currentDesktop();
+    QString getDesktopName(const DesktopPtr&);
+    QList<DesktopPtr> getDesktops();
+    void moveWindowToDesktop(void* hwnd, const DesktopPtr& desktop);
+    void moveToDesktop(const DesktopPtr& targetDesktop, bool bringWindowInFocus);
+    DesktopPtr getDesktopByName(const QString& name);
 
 public:
     void testFunction();
@@ -269,6 +277,13 @@ VirtualDesktopImpl::VirtualDesktopImpl()
 
 VirtualDesktopImpl::~VirtualDesktopImpl()
 {
+    // Release every COM object while COM is still initialized on this thread
+    _virtualDesktopPinnedApps.reset();
+    _applicationViewCollection.reset();
+    _virtualDesktopManagerInternal.reset();
+    _virtualDesktopInterface.reset();
+    _virtualDesktopManager.Release();
+
     if (_comInit)
     {
         CoUninitialize();
@@ -431,8 +446,7 @@ void VirtualDesktopImpl::pinWindowsOnScreen(const QList<Screen*>& screens)
 bool VirtualDesktopImpl::adjacentDesktopAvailable(Direction direction)
 {
     int directionCode = direction == Direction::Left ? 3 : 4;
-    IVirtualDesktop* adjacentDesktop;
-    _virtualDesktopManagerInternal->getAdjacentDesktop(_virtualDesktopManagerInternal->getCurrentDesktop(), directionCode, &adjacentDesktop);
+    auto adjacentDesktop = _virtualDesktopManagerInternal->getAdjacentDesktop(_virtualDesktopManagerInternal->getCurrentDesktop(), directionCode);
     return (adjacentDesktop != nullptr);
 }
 
@@ -440,35 +454,33 @@ void VirtualDesktopImpl::moveToAdjacentDesktop(Direction direction, bool bringWi
 {
     int directionCode = direction == Direction::Left ? 3 : 4;
 
-    IVirtualDesktop* targetDesktop;
-    _virtualDesktopManagerInternal->getAdjacentDesktop(_virtualDesktopManagerInternal->getCurrentDesktop(), directionCode, &targetDesktop);
+    auto targetDesktop = _virtualDesktopManagerInternal->getAdjacentDesktop(_virtualDesktopManagerInternal->getCurrentDesktop(), directionCode);
     if (targetDesktop != nullptr)
     {
-        moveToDesktop(targetDesktop, bringWindowInFocus);
+        moveToDesktop(toDesktopPtr(targetDesktop), bringWindowInFocus);
     }
 }
 
-IVirtualDesktop* VirtualDesktopImpl::currentDesktop()
+DesktopPtr VirtualDesktopImpl::currentDesktop()
 {
-    return _virtualDesktopManagerInternal->getCurrentDesktop();
+    return toDesktopPtr(_virtualDesktopManagerInternal->getCurrentDesktop());
 }
 
-QString VirtualDesktopImpl::getDesktopName(IVirtualDesktop* desktop)
+QString VirtualDesktopImpl::getDesktopName(const DesktopPtr& desktop)
 {
     if (!desktop)
     {
         return QString();
     }
 
-    auto name = _virtualDesktopInterface->getName(desktop);
+    auto name = _virtualDesktopInterface->getName(desktop.data());
     if (name.isEmpty())
     {
         int desktopNumber = 0;
-        IVirtualDesktop* targetDesktop = desktop;
+        CComPtr<IVirtualDesktop> targetDesktop = desktop.data();
         do
         {
-            IVirtualDesktop* adjacentDesktop;
-            _virtualDesktopManagerInternal->getAdjacentDesktop(targetDesktop, 3, &adjacentDesktop);
+            auto adjacentDesktop = _virtualDesktopManagerInternal->getAdjacentDesktop(targetDesktop, 3);
             desktopNumber++;
             targetDesktop = adjacentDesktop;
         } while (targetDesktop != nullptr);
@@ -478,15 +490,15 @@ QString VirtualDesktopImpl::getDesktopName(IVirtualDesktop* desktop)
     return name;
 }
 
-QList<IVirtualDesktop*> VirtualDesktopImpl::getDesktops()
+QList<DesktopPtr> VirtualDesktopImpl::getDesktops()
 {
-    QList<IVirtualDesktop*> desktops;
+    QList<DesktopPtr> desktops;
     auto pCurrentDesktop = currentDesktop();
     
-    IVirtualDesktop* desktopIter = pCurrentDesktop;
+    DesktopPtr desktopIter = pCurrentDesktop;
     while(desktopIter)
     {
-        _virtualDesktopManagerInternal->getAdjacentDesktop(desktopIter, 3, &desktopIter);
+        desktopIter = toDesktopPtr(_virtualDesktopManagerInternal->getAdjacentDesktop(desktopIter.data(), 3));
         if (desktopIter)
         {
             desktops.prepend(desktopIter);
@@ -498,7 +510,7 @@ QList<IVirtualDesktop*> VirtualDesktopImpl::getDesktops()
     desktopIter = pCurrentDesktop;
     while(desktopIter)
     {
-        _virtualDesktopManagerInternal->getAdjacentDesktop(desktopIter, 4, &desktopIter);
+        desktopIter = toDesktopPtr(_virtualDesktopManagerInternal->getAdjacentDesktop(desktopIter.data(), 4));
         if (desktopIter)
         {
             desktops.append(desktopIter);
@@ -508,14 +520,14 @@ QList<IVirtualDesktop*> VirtualDesktopImpl::getDesktops()
     return desktops;
 }
 
-void VirtualDesktopImpl::moveWindowToDesktop(void* hwnd, IVirtualDesktop* desktop)
+void VirtualDesktopImpl::moveWindowToDesktop(void* hwnd, const DesktopPtr& desktop)
 {
     if (hwnd && VisibleInTaskSwitcher((HWND)hwnd))
     {
         auto view = _applicationViewCollection->getViewForHwnd((HWND)hwnd);
         if (view && !_virtualDesktopPinnedApps->isViewPinned(view))
         {
-            _virtualDesktopManagerInternal->moveViewToDesktop(view, desktop);
+            _virtualDesktopManagerInternal->moveViewToDesktop(view, desktop.data());
         }
     }
 }
@@ -535,11 +547,11 @@ void allowShellToSetForeground()
 }
 } // namespace
 
-void VirtualDesktopImpl::moveToDesktop(IVirtualDesktop* targetDesktop, bool bringWindowInFocus)
+void VirtualDesktopImpl::moveToDesktop(const DesktopPtr& targetDesktop, bool bringWindowInFocus)
 {
     if (targetDesktop != nullptr)
     {
-        auto targetDesktopGuid = _virtualDesktopInterface->getId(targetDesktop);
+        auto targetDesktopGuid = _virtualDesktopInterface->getId(targetDesktop.data());
         auto currentDesktopGuid = _virtualDesktopInterface->getId(_virtualDesktopManagerInternal->getCurrentDesktop());
 
         HWND hwnd = GetTopWindow(NULL);
@@ -581,18 +593,18 @@ void VirtualDesktopImpl::moveToDesktop(IVirtualDesktop* targetDesktop, bool brin
                 if (viewInFocus && !_virtualDesktopPinnedApps->isViewPinned(viewInFocus))
                 {
                     allowShellToSetForeground();
-                    _virtualDesktopManagerInternal->moveViewToDesktop(viewInFocus, targetDesktop);
+                    _virtualDesktopManagerInternal->moveViewToDesktop(viewInFocus, targetDesktop.data());
                 }
             }            
         }
         allowShellToSetForeground();
-        _virtualDesktopManagerInternal->switchDesktop(targetDesktop);
+        _virtualDesktopManagerInternal->switchDesktop(targetDesktop.data());
     }
 }
 
-IVirtualDesktop* VirtualDesktopImpl::getDesktopByName(const QString& name)
+DesktopPtr VirtualDesktopImpl::getDesktopByName(const QString& name)
 {
-    IVirtualDesktop* targetDesktop = nullptr;
+    DesktopPtr targetDesktop = nullptr;
 
     auto desktops = VirtualDesktop::instance()->getDesktops();
     for (auto& desktop : desktops)
