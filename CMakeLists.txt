@@ -1,22 +1,42 @@
 cmake_minimum_required(VERSION 3.21)
 
+# Visual Studio generators: use the newest installed Windows SDK unless one is chosen
+# with -A "x64,version=<sdk>" (CMake 3.27+).
 if(POLICY CMP0149)
     cmake_policy(SET CMP0149 NEW)
 endif()
 
 project(MultiMonitorTools LANGUAGES CXX)
 
+# MSVC 19.30 = Visual Studio 2022 (v143)
+set(MMT_MIN_MSVC_VERSION 1930)
+set(MMT_MIN_WINDOWS_SDK "10.0.22621.0")
+
 if(NOT WIN32)
     message(FATAL_ERROR "This project only builds on Windows.")
 endif()
 
-if(NOT (MSVC AND CMAKE_VS_PLATFORM_TOOLSET STREQUAL "v143"))
-    message(FATAL_ERROR "This project requires MSVC 2022 (v143).")
+if(NOT MSVC OR MSVC_VERSION LESS MMT_MIN_MSVC_VERSION)
+    message(FATAL_ERROR "This project requires MSVC ${MMT_MIN_MSVC_VERSION} (Visual Studio 2022, toolset v143) or newer. Found: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 endif()
 
-if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION VERSION_LESS "10.0.22621.0")
-    message(FATAL_ERROR "Windows SDK too old: ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}. Need at least 10.0.22621.0")
+# The SDK in use: chosen by Visual Studio generators, otherwise taken from the
+# developer environment (vcvars sets WindowsSDKVersion, with a trailing backslash).
+if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION)
+    set(MMT_WINDOWS_SDK "${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
+elseif(DEFINED ENV{WindowsSDKVersion})
+    string(REGEX REPLACE "[\\/]+$" "" MMT_WINDOWS_SDK "$ENV{WindowsSDKVersion}")
 endif()
+
+if(MMT_WINDOWS_SDK)
+    if(MMT_WINDOWS_SDK VERSION_LESS MMT_MIN_WINDOWS_SDK)
+        message(FATAL_ERROR "Windows SDK too old: ${MMT_WINDOWS_SDK}. Need at least ${MMT_MIN_WINDOWS_SDK}")
+    endif()
+else()
+    message(WARNING "Could not tell which Windows SDK is used. It must be ${MMT_MIN_WINDOWS_SDK} or newer.")
+endif()
+
+message(STATUS "Compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}, generator: ${CMAKE_GENERATOR} ${CMAKE_VS_PLATFORM_TOOLSET}, Windows SDK: ${MMT_WINDOWS_SDK}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +51,7 @@ if(Qt6_DIR)
 else()
     message(STATUS "Qt6_DIR is NOT set → downloading with aqt...")
 
-     # Download Qt
+    # Download Qt. The msvc2022_64 build works with MSVC 2022 and every newer toolset.
     download_qt(
     ${QT_VERSION}
     ""
@@ -150,6 +170,8 @@ source_group("Resources" FILES ${RESOURCES})
 set_target_properties(${PROJECT_NAME} PROPERTIES FOLDER "Apps")
 
 #--- Qt deployment (windeployqt) ---
+# --no-compiler-runtime: windeployqt would only copy the vc_redist.x64.exe installer, and
+# only when VCINSTALLDIR is set. The runtime DLLs are copied by the step below instead.
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND "${Qt6_DIR}/../../../bin/windeployqt.exe"
             --no-translations
@@ -161,3 +183,19 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
             "$<TARGET_FILE:${PROJECT_NAME}>"
     COMMENT "Deploying Qt runtime..."
 )
+
+#--- Visual C++ runtime DLLs (msvcp140.dll, vcruntime140.dll, ...) ---
+# Copied next to the exe so it starts without the VC++ redistributable installed.
+# The module finds the DLLs of the toolset in use; the SKIP flag stops it from adding install() rules.
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP ON)
+include(InstallRequiredSystemLibraries)
+
+if(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+    message(STATUS "VC runtime DLLs: ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}")
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+        COMMENT "Copying Visual C++ runtime..."
+    )
+else()
+    message(WARNING "Visual C++ runtime DLLs not found: users will need the VC++ redistributable installed. A newer CMake may know this toolset.")
+endif()

@@ -20,7 +20,7 @@ A utility app for Windows 11 that enhances the multi-monitor experience.
 - Customize the tray icon for each virtual desktop to check the current virtual desktop at a glance.
 
 # Using the app
-If you haven't already, install the [Visual C++ Redistributable Packages](https://aka.ms/vs/17/release/VC_redist.x64.exe).
+If you haven't already, install the latest [Visual C++ Redistributable](https://aka.ms/vc14/vc_redist.x64.exe).
 
 - Enabling/Disabling virtual desktops for a monitor:
 
@@ -44,12 +44,12 @@ If you haven't already, install the [Visual C++ Redistributable Packages](https:
 # Building
 
 ### Required tools:
-- MSVC2022 v143 build tools
-- Windows 11 SDK
+- MSVC from Visual Studio 2022 (toolset v143) or newer, with the "Desktop development with C++" workload
+- Windows 11 SDK 10.0.22621 or newer
 
 The above can be installed from Visual Studio's installer
 
-- CMake (version >= 3.21)
+- CMake 3.21 or newer. To use a Visual Studio generator, CMake must know your Visual Studio version: Visual Studio 2026 needs CMake 4.2 or newer. The CMake included with Visual Studio always does.
 
 ### Build instructions
 - Clone the repository:
@@ -61,13 +61,23 @@ git clone https://github.com/ChonkyBuilds/MultiMonitorTools.git
 
 Launch a terminal at the root location, where `CMakeLists.txt` is, and run the following:
 ```
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T v143
+cmake -S . -B build -A x64
 ```
 
-Setup takes a while since Qt6 has to be downloaded. If you already have Qt6(version >= 6.8) on your system, you can use that by setting the `Qt6_DIR` variable to where `Qt6Config.cmake` is:
+This uses the newest Visual Studio installed, its default toolset and the newest Windows SDK. To choose them yourself, add any of these:
+- `-G "Visual Studio 17 2022"` for a specific Visual Studio version (`cmake --help` lists them)
+- `-T v143` for a specific toolset
+- `-A "x64,version=10.0.26100.0"` instead of `-A x64` for a specific Windows SDK (CMake 3.27 or newer)
+
+
+The configure output shows what was picked, in the line starting with `Compiler:`.
+
+Setup takes a while since Qt6 has to be downloaded. If you already have Qt6(version >= 6.8) on your system, you can use that by setting the `Qt6_DIR` variable to where `Qt6Config.cmake` is. Qt's `msvc2022_64` build works with every supported toolset:
 ```
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T v143 -DQt6_DIR="YourQt6Location/6.9.1/msvc2022_64/lib/cmake/Qt6"
+cmake -S . -B build -A x64 -DQt6_DIR="YourQt6Location/6.9.1/msvc2022_64/lib/cmake/Qt6"
 ```
+
+CMake can't switch an existing `build` folder to another generator or Visual Studio version. Delete `build/CMakeCache.txt` and `build/CMakeFiles` first, or use a new folder.
 
 - Build the project:
     - Run the following:
@@ -75,7 +85,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T v143 -DQt6_DIR="YourQt6
     cmake --build build --config Release
     ```
 
-    - Or open the `.sln` generated in the `build` folder and build with Visual Studio.
+    - Or open the solution generated in the `build` folder (`MultiMonitorTools.slnx` for Visual Studio 2026, `MultiMonitorTools.sln` for older versions) and build with Visual Studio.
 
 # License
 
